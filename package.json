@@ -1,0 +1,53 @@
+{
+  "name": "jianji",
+  "version": "0.1.0",
+  "private": true,
+  "description": "简记悬浮 Markdown 速记工具",
+  "main": "out/main/main.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@electron-toolkit/preload": "latest",
+    "@electron-toolkit/utils": "latest",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "latest",
+    "electron-vite": "^5.0.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-markdown": "latest"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "latest",
+    "@testing-library/react": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "jsdom": "latest",
+    "typescript": "latest",
+    "vite": "^7.3.5",
+    "vitest": "latest"
+  },
+  "build": {
+    "appId": "cn.jianji.desktop",
+    "productName": "简记",
+    "icon": "resources/icon.ico",
+    "win": {
+      "icon": "resources/icon.ico"
+    },
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    }
+  }
+}
