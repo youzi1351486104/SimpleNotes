@@ -27,6 +27,8 @@
   font-size: 14px;
 }
 
+/* Base */
+
 * {
   box-sizing: border-box;
 }
@@ -50,6 +52,8 @@ button {
   outline: 2px solid rgba(23, 32, 51, 0.34);
   outline-offset: 2px;
 }
+
+/* Shared controls */
 
 .app-shell,
 .settings-view {
@@ -200,6 +204,8 @@ button {
 .editor-surface {
   background: var(--color-surface);
 }
+
+/* Floating window */
 
 .floating-icon {
   display: block;
@@ -383,6 +389,8 @@ button {
   padding: 12px 44px 44px 12px;
 }
 
+/* Draft and trash lists */
+
 .draft-list,
 .trash-list {
   display: flex;
@@ -524,6 +532,8 @@ button {
   line-height: 1.35;
 }
 
+/* Main window */
+
 .main-window {
   min-height: 100vh;
   display: grid;
@@ -537,9 +547,21 @@ button {
   overflow: auto;
 }
 
-.main-sidebar .draft-list,
-.trash-sidebar .trash-list {
+.trash-sidebar {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.main-sidebar .draft-list {
   height: calc(100vh - 104px);
+  overflow: auto;
+}
+
+.trash-sidebar .trash-list {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -567,6 +589,8 @@ button {
   padding: 20px;
   line-height: 1.7;
 }
+
+/* Settings */
 
 .settings-view {
   display: flex;
@@ -635,6 +659,8 @@ button {
   justify-content: flex-end;
   padding: 14px 20px;
 }
+
+/* Trash */
 
 .trash-heading {
   margin: 14px 12px 10px;

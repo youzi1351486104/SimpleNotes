@@ -10,31 +10,37 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "pack": "set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/&& set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/&& npm run build && electron-builder --dir --win --x64 --publish never",
+    "dist": "set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/&& set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/&& npm run build && electron-builder --win nsis --x64 --publish never"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@electron-toolkit/preload": "latest",
     "@electron-toolkit/utils": "latest",
-    "@vitejs/plugin-react": "^5.2.0",
-    "electron": "latest",
-    "electron-vite": "^5.0.0",
-    "react": "latest",
-    "react-dom": "latest",
-    "react-markdown": "latest"
-  },
-  "devDependencies": {
     "@testing-library/jest-dom": "latest",
     "@testing-library/react": "latest",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^42.5.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
     "jsdom": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-markdown": "latest",
     "typescript": "latest",
     "vite": "^7.3.5",
     "vitest": "latest"
   },
   "build": {
     "appId": "cn.jianji.desktop",
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
     "productName": "简记",
     "icon": "resources/icon.ico",
     "win": {

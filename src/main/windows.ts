@@ -2,13 +2,20 @@ import { app, BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
 import type { FloatingDockedEdge, FloatingExpandedSize, FloatingIconPosition, FloatingMode } from '../shared/types';
 import { appIconPath } from './appIcon';
+import {
+  clampFloatingPosition,
+  collapsedFloatingBounds,
+  collapsedFloatingSize,
+  defaultFloatingExpandedSize,
+  dockedEdgeForBounds,
+  dockedEdgeForPosition,
+  dockedFloatingSize,
+  thinDockedBounds,
+  type FloatingBounds,
+  visibleExpandedBounds
+} from './floatingGeometry';
 
 const isDev = !app.isPackaged;
-const defaultFloatingExpandedSize: FloatingExpandedSize = { width: 420, height: 300 };
-const collapsedFloatingSize = 72;
-const dockedFloatingVerticalSize = { width: 32, height: 72 };
-const dockedFloatingHorizontalSize = { width: 72, height: 32 };
-const floatingEdgeSnapDistance = 24;
 
 type WindowManagerOptions = {
   floatingIconPosition?: FloatingIconPosition | null;
@@ -17,32 +24,10 @@ type WindowManagerOptions = {
   onFloatingExpandedSizeChanged?: (size: FloatingExpandedSize) => void | Promise<void>;
 };
 
-type FloatingBounds = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
 type CollapsedRestoreState = {
   bounds: FloatingBounds;
   edge: FloatingDockedEdge | null;
 };
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
-
-function dockedSize(edge: FloatingDockedEdge): { width: number; height: number } {
-  return edge === 'left' || edge === 'right' ? dockedFloatingVerticalSize : dockedFloatingHorizontalSize;
-}
-
-function isAwayFromEdge(edge: FloatingDockedEdge, deltaX: number, deltaY: number): boolean {
-  if (edge === 'left') return deltaX > 0;
-  if (edge === 'right') return deltaX < 0;
-  if (edge === 'top') return deltaY > 0;
-  return deltaY < 0;
-}
 
 export class WindowManager {
   private floating: BrowserWindow | null = null;
@@ -54,6 +39,7 @@ export class WindowManager {
   private floatingDockedEdge: FloatingDockedEdge | null = null;
   private floatingEscapeEdge: FloatingDockedEdge | null = null;
   private collapsedRestoreState: CollapsedRestoreState | null = null;
+  private floatingHiddenByShortcut = false;
   private collapsed = true;
 
   constructor(private readonly options: WindowManagerOptions = {}) {
@@ -71,10 +57,10 @@ export class WindowManager {
   createFloating(): BrowserWindow {
     if (this.floating && !this.floating.isDestroyed()) return this.floating;
 
-    const display = screen.getPrimaryDisplay().workArea;
-    const initialDockedEdge = this.dockedEdgeForPosition(this.options.floatingIconPosition);
-    const initialSize = initialDockedEdge ? dockedSize(initialDockedEdge) : { width: collapsedFloatingSize, height: collapsedFloatingSize };
-    const position = this.clampFloatingPosition(this.options.floatingIconPosition, initialSize.width, initialSize.height);
+    const display = this.workArea();
+    const initialDockedEdge = dockedEdgeForPosition(this.options.floatingIconPosition, display);
+    const initialSize = initialDockedEdge ? dockedFloatingSize(initialDockedEdge) : { width: collapsedFloatingSize, height: collapsedFloatingSize };
+    const position = clampFloatingPosition(this.options.floatingIconPosition, display, initialSize.width, initialSize.height);
     this.floatingDockedEdge = initialDockedEdge;
     this.floating = new BrowserWindow({
       x: position?.x ?? display.x + display.width - 96,
@@ -169,6 +155,7 @@ export class WindowManager {
 
   showFloating(): void {
     const win = this.createFloating();
+    this.floatingHiddenByShortcut = false;
     win.showInactive();
   }
 
@@ -196,19 +183,20 @@ export class WindowManager {
     }
     this.sendFloatingDockedIconState();
     win.webContents.send('floating:setCollapsed', true);
-    win.showInactive();
+    if (!this.floatingHiddenByShortcut) win.showInactive();
   }
 
   expandFloating(): void {
     const win = this.createFloating();
     const bounds = win.getBounds();
-    const nextBounds = this.visibleExpandedBounds(bounds);
+    const nextBounds = visibleExpandedBounds(bounds, this.floatingExpandedSize, this.workArea());
     if (this.collapsed) {
       this.collapsedRestoreState = {
         bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
         edge: this.floatingDockedEdge
       };
     }
+    this.floatingHiddenByShortcut = false;
     this.collapsed = false;
     this.floatingEscapeEdge = null;
     this.setFloatingDockedEdge(null);
@@ -223,18 +211,27 @@ export class WindowManager {
     const win = this.createFloating();
     const bounds = win.getBounds();
     if (this.collapsed) {
-      const nextBounds = this.collapsedFloatingBounds(bounds, deltaX, deltaY);
-      win.setBounds(nextBounds);
+      const next = collapsedFloatingBounds({
+        bounds,
+        deltaX,
+        deltaY,
+        display: this.workArea(),
+        dockedEdge: this.floatingDockedEdge,
+        escapeEdge: this.floatingEscapeEdge
+      });
+      this.floatingEscapeEdge = next.escapeEdge;
+      win.setBounds(next.bounds);
       this.setFloatingDockedEdge(null);
-      void this.options.onFloatingPositionChanged?.({ x: nextBounds.x, y: nextBounds.y });
+      void this.options.onFloatingPositionChanged?.({ x: next.bounds.x, y: next.bounds.y });
       return;
     }
 
-    const nextPosition = this.clampFloatingPosition(
+    const nextPosition = clampFloatingPosition(
       {
         x: Math.round(bounds.x + deltaX),
         y: Math.round(bounds.y + deltaY)
       },
+      this.workArea(),
       bounds.width,
       bounds.height
     );
@@ -254,9 +251,10 @@ export class WindowManager {
 
     this.floatingEscapeEdge = null;
     const bounds = win.getBounds();
-    const dockedEdge = this.dockedEdgeForBounds(bounds, collapsedFloatingSize, collapsedFloatingSize);
+    const display = this.workArea();
+    const dockedEdge = dockedEdgeForBounds(bounds, display, collapsedFloatingSize, collapsedFloatingSize);
     if (!dockedEdge) {
-      const nextPosition = this.clampFloatingPosition({ x: bounds.x, y: bounds.y }, collapsedFloatingSize, collapsedFloatingSize);
+      const nextPosition = clampFloatingPosition({ x: bounds.x, y: bounds.y }, display, collapsedFloatingSize, collapsedFloatingSize);
       if (!nextPosition) return;
       const nextBounds = { ...bounds, ...nextPosition, width: collapsedFloatingSize, height: collapsedFloatingSize };
       win.setBounds(nextBounds);
@@ -265,7 +263,7 @@ export class WindowManager {
       return;
     }
 
-    const nextBounds = this.thinDockedBounds(dockedEdge, bounds);
+    const nextBounds = thinDockedBounds(dockedEdge, bounds, display);
     win.setBounds(nextBounds);
     this.setFloatingDockedEdge(dockedEdge);
     void this.options.onFloatingPositionChanged?.({ x: nextBounds.x, y: nextBounds.y });
@@ -274,9 +272,11 @@ export class WindowManager {
   toggleFloatingFromShortcut(): void {
     const win = this.createFloating();
     if (win.isVisible()) {
+      this.floatingHiddenByShortcut = true;
       win.hide();
       return;
     }
+    this.floatingHiddenByShortcut = false;
     if (this.collapsed) {
       this.sendFloatingDockedIconState();
       win.showInactive();
@@ -291,17 +291,8 @@ export class WindowManager {
     }
   }
 
-  private clampFloatingPosition(
-    position: FloatingIconPosition | null | undefined,
-    width: number,
-    height: number
-  ): FloatingIconPosition | null {
-    if (!position) return null;
-    const display = screen.getPrimaryDisplay().workArea;
-    return {
-      x: clamp(Math.round(position.x), display.x, display.x + display.width - width),
-      y: clamp(Math.round(position.y), display.y, display.y + display.height - height)
-    };
+  private workArea(): FloatingBounds {
+    return screen.getPrimaryDisplay().workArea;
   }
 
   private persistFloatingExpandedSize(bounds: { width: number; height: number }): void {
@@ -310,161 +301,6 @@ export class WindowManager {
 
     this.floatingExpandedSize = nextSize;
     void this.options.onFloatingExpandedSizeChanged?.(nextSize);
-  }
-
-  private visibleExpandedBounds(bounds: { x: number; y: number }): { x: number; y: number; width: number; height: number } {
-    const display = screen.getPrimaryDisplay().workArea;
-    const width = Math.min(this.floatingExpandedSize.width, display.width);
-    const height = Math.min(this.floatingExpandedSize.height, display.height);
-    return {
-      x: clamp(Math.round(bounds.x), display.x, display.x + display.width - width),
-      y: clamp(Math.round(bounds.y), display.y, display.y + display.height - height),
-      width,
-      height
-    };
-  }
-
-  private collapsedFloatingBounds(
-    bounds: { x: number; y: number; width: number; height: number },
-    deltaX: number,
-    deltaY: number
-  ): { x: number; y: number; width: number; height: number } {
-    const normalBounds = this.normalCollapsedBounds(bounds);
-    const target = {
-      x: Math.round(normalBounds.x + deltaX),
-      y: Math.round(normalBounds.y + deltaY)
-    };
-    const currentDockedEdge = this.floatingDockedEdge ?? this.dockedEdgeForBounds(normalBounds, collapsedFloatingSize, collapsedFloatingSize);
-    if (currentDockedEdge && isAwayFromEdge(currentDockedEdge, deltaX, deltaY)) {
-      this.floatingEscapeEdge = currentDockedEdge;
-    }
-    const nearestDockedEdge = this.floatingEscapeEdge
-      ? null
-      : this.dockedEdgeForBounds(
-          { ...target, width: collapsedFloatingSize, height: collapsedFloatingSize },
-          collapsedFloatingSize,
-          collapsedFloatingSize
-        );
-
-    if (!nearestDockedEdge) {
-      const nextPosition = this.clampFloatingPosition(target, collapsedFloatingSize, collapsedFloatingSize) ?? target;
-      return {
-        ...bounds,
-        ...nextPosition,
-        width: collapsedFloatingSize,
-        height: collapsedFloatingSize
-      };
-    }
-
-    return this.normalDockedBounds(nearestDockedEdge, {
-      ...normalBounds,
-      ...target,
-      width: collapsedFloatingSize,
-      height: collapsedFloatingSize
-    });
-  }
-
-  private normalCollapsedBounds(bounds: { x: number; y: number; width: number; height: number }): {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } {
-    const display = screen.getPrimaryDisplay().workArea;
-    const edge = this.floatingDockedEdge ?? this.dockedEdgeForBounds(bounds, bounds.width, bounds.height);
-    const next = {
-      x: bounds.x,
-      y: bounds.y,
-      width: collapsedFloatingSize,
-      height: collapsedFloatingSize
-    };
-    if (edge === 'left') next.x = display.x;
-    if (edge === 'right') next.x = display.x + display.width - collapsedFloatingSize;
-    if (edge === 'top') next.y = display.y;
-    if (edge === 'bottom') next.y = display.y + display.height - collapsedFloatingSize;
-    next.x = clamp(next.x, display.x, display.x + display.width - collapsedFloatingSize);
-    next.y = clamp(next.y, display.y, display.y + display.height - collapsedFloatingSize);
-    return next;
-  }
-
-  private normalDockedBounds(
-    edge: FloatingDockedEdge,
-    bounds: { x: number; y: number; width: number; height: number }
-  ): { x: number; y: number; width: number; height: number } {
-    const display = screen.getPrimaryDisplay().workArea;
-    const next = {
-      x: clamp(bounds.x, display.x, display.x + display.width - collapsedFloatingSize),
-      y: clamp(bounds.y, display.y, display.y + display.height - collapsedFloatingSize),
-      width: collapsedFloatingSize,
-      height: collapsedFloatingSize
-    };
-    if (edge === 'left') next.x = display.x;
-    if (edge === 'right') next.x = display.x + display.width - collapsedFloatingSize;
-    if (edge === 'top') next.y = display.y;
-    if (edge === 'bottom') next.y = display.y + display.height - collapsedFloatingSize;
-    return next;
-  }
-
-  private thinDockedBounds(
-    edge: FloatingDockedEdge,
-    bounds: { x: number; y: number; width: number; height: number }
-  ): { x: number; y: number; width: number; height: number } {
-    const display = screen.getPrimaryDisplay().workArea;
-    const size = dockedSize(edge);
-    const next = {
-      x: clamp(bounds.x, display.x, display.x + display.width - size.width),
-      y: clamp(bounds.y, display.y, display.y + display.height - size.height),
-      width: size.width,
-      height: size.height
-    };
-    if (edge === 'left') next.x = display.x;
-    if (edge === 'right') next.x = display.x + display.width - size.width;
-    if (edge === 'top') next.y = display.y;
-    if (edge === 'bottom') next.y = display.y + display.height - size.height;
-    return next;
-  }
-
-  private dockedEdgeForPosition(position: FloatingIconPosition | null | undefined): FloatingDockedEdge | null {
-    if (!position) return null;
-    return this.dockedEdgeForBounds({ ...position, width: collapsedFloatingSize, height: collapsedFloatingSize }, collapsedFloatingSize, collapsedFloatingSize);
-  }
-
-  private dockedEdgeForBounds(
-    bounds: { x: number; y: number; width: number; height: number },
-    width: number,
-    height: number,
-    ignoredEdge?: FloatingDockedEdge | null
-  ): FloatingDockedEdge | null {
-    const display = screen.getPrimaryDisplay().workArea;
-    const rightDistance = display.x + display.width - (bounds.x + width);
-    const bottomDistance = display.y + display.height - (bounds.y + height);
-    const edgeDistances = [
-      {
-        edge: 'left' as const,
-        distance: Math.max(0, bounds.x - display.x),
-        docked: bounds.x <= display.x + floatingEdgeSnapDistance
-      },
-      {
-        edge: 'top' as const,
-        distance: Math.max(0, bounds.y - display.y),
-        docked: bounds.y <= display.y + floatingEdgeSnapDistance
-      },
-      {
-        edge: 'right' as const,
-        distance: Math.max(0, rightDistance),
-        docked: rightDistance <= floatingEdgeSnapDistance
-      },
-      {
-        edge: 'bottom' as const,
-        distance: Math.max(0, bottomDistance),
-        docked: bottomDistance <= floatingEdgeSnapDistance
-      }
-    ];
-    return (
-      edgeDistances
-        .filter(({ edge, docked }) => docked && edge !== ignoredEdge)
-        .sort((first, second) => first.distance - second.distance)[0]?.edge ?? null
-    );
   }
 
   private setFloatingDockedEdge(edge: FloatingDockedEdge | null): void {
