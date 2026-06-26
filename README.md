@@ -10,7 +10,6 @@
 - 回收站：删除后的草稿进入回收站，可恢复、单项彻底删除或清空回收站。
 - 全局操作：支持任务栏托盘菜单、开机自启动、全局快捷键显示或隐藏悬浮图标。
 - 保存位置：可在设置中选择保存目录；修改后新增草稿保存到新位置，已有草稿继续关联原文件路径。
-- Windows 打包：支持生成绿色版目录和 NSIS 安装包。
 
 ## 技术栈
 
@@ -37,36 +36,6 @@ npm run typecheck
 npm test
 npm run build
 ```
-
-## 打包发布
-
-生成绿色版：
-
-```bash
-npm run pack
-```
-
-产物位置：
-
-```text
-release/win-unpacked/简记.exe
-```
-
-给别人使用绿色版时，需要分发整个 `release/win-unpacked` 文件夹。
-
-生成 Windows 安装包：
-
-```bash
-npm run dist
-```
-
-产物位置：
-
-```text
-release/简记 Setup 0.1.0.exe
-```
-
-打包脚本已配置 Electron 和 electron-builder 的国内镜像，减少下载 Electron、NSIS 等依赖时的超时问题。
 
 ## 数据说明
 
